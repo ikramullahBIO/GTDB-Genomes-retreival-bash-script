@@ -1,0 +1,121 @@
+#!/bin/bash
+############################################################
+# Bacillus anthracis - Full GTDB (632 genomes) ANI Pipeline
+# Author: Ikram Ullah
+# Description: Download all GTDB genomes for B. anthracis
+#              and compute all-vs-all ANI using FastANI
+############################################################
+
+set -euo pipefail
+
+############################
+# 1 — WORK DIRECTORY (E DRIVE)
+############################
+
+WORKDIR="/mnt/e/Bacillus_Anthracis_ANI"
+mkdir -p ${WORKDIR}
+cd ${WORKDIR}
+
+echo "Working directory: $(pwd)"
+
+############################
+# 2 — INSTALL REQUIRED TOOLS
+############################
+
+if ! command -v fastANI &> /dev/null
+then
+    echo "Installing FastANI..."
+    conda install -y -c bioconda fastani
+fi
+
+if ! command -v wget &> /dev/null
+then
+    sudo apt install -y wget
+fi
+
+############################
+# 3 — DOWNLOAD GTDB METADATA
+############################
+
+echo "Downloading GTDB metadata..."
+
+wget -c https://data.gtdb.ecogenomic.org/releases/latest/bac120_metadata.tsv.gz
+
+gunzip -f bac120_metadata.tsv.gz
+
+############################
+# 4 — FILTER Bacillus anthracis (ALL STRAINS)
+############################
+
+echo "Extracting Bacillus anthracis entries..."
+
+grep "s__Bacillus anthracis" bac120_metadata.tsv > anthracis_metadata.tsv
+
+echo "Number of genomes found:"
+wc -l anthracis_metadata.tsv
+
+############################
+# 5 — EXTRACT ACCESSION NUMBERS
+############################
+
+cut -f1 anthracis_metadata.tsv > genome_accessions.txt
+
+############################
+# 6 — DOWNLOAD ALL 632 GENOMES
+############################
+
+mkdir -p genomes
+cd genomes
+
+while read accession; do
+    acc_clean=$(echo $accession | sed 's/^GB_//' | sed 's/^RS_//')
+    prefix=$(echo $acc_clean | cut -c1-3)
+
+    url="https://ftp.ncbi.nlm.nih.gov/genomes/all/${prefix}/${acc_clean}/${acc_clean}_genomic.fna.gz"
+
+    echo "Downloading $acc_clean"
+    wget -c $url || echo "Failed: $acc_clean"
+
+done < ../genome_accessions.txt
+
+echo "Download completed."
+
+############################
+# 7 — UNZIP GENOMES
+############################
+
+gunzip -f *.gz
+
+echo "Total genomes downloaded:"
+ls *.fna | wc -l
+
+############################
+# 8 — PREPARE GENOME LIST
+############################
+
+ls *.fna > genome_list.txt
+
+############################
+# 9 — RUN FASTANI (ALL VS ALL)
+############################
+
+echo "Running FastANI for 632 genomes..."
+
+fastANI \
+--ql genome_list.txt \
+--rl genome_list.txt \
+-o ANI_632_output.txt \
+--matrix
+
+echo "ANI computation completed."
+
+############################
+# 10 — ORGANIZE RESULTS
+############################
+
+cd ..
+mkdir -p results
+mv genomes/ANI_632_output.txt results/
+
+echo "Pipeline finished successfully."
+echo "ANI results located in: ${WORKDIR}/results/"
